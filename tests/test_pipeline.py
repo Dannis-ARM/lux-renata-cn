@@ -219,6 +219,33 @@ class TestApplyResults:
             out_yml = (output_root / 'test_l_simp_chinese.yml').read_text(encoding='utf-8-sig')
             assert ' dynnp_ap:0 "阿普· "' in out_yml
 
+class TestPackMod:
+
+    def test_write_descriptor_preserves_remote_file_id(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            output_root = root / 'out' / 'localization' / 'simp_chinese'
+            source_root = root / 'src' / 'localization' / 'english'
+            output_root.mkdir(parents=True)
+            source_root.mkdir(parents=True)
+            mod_root = output_root.parents[1]
+            descriptor = mod_root / 'descriptor.mod'
+            descriptor.write_text('version="0.1.0"\nremote_file_id="3863110326"\n', encoding='utf-8')
+            path = pack_mod.write_descriptor(output_root, source_root)
+            content = path.read_text(encoding='utf-8')
+            assert 'remote_file_id="3863110326"' in content
+            assert f'name="{pack_mod.MOD_NAME}"' in content
+
+    def test_write_descriptor_omits_remote_file_id_when_absent(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            output_root = root / 'out' / 'localization' / 'simp_chinese'
+            source_root = root / 'src' / 'localization' / 'english'
+            output_root.mkdir(parents=True)
+            source_root.mkdir(parents=True)
+            path = pack_mod.write_descriptor(output_root, source_root)
+            assert 'remote_file_id' not in path.read_text(encoding='utf-8')
+
 class TestTranslationRules:
 
     def test_article_fragments_forced_to_blank_variable(self) -> None:

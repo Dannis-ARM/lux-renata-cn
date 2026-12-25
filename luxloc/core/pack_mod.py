@@ -32,6 +32,18 @@ def _read_supported_version(source_mod_root: Path | None) -> str:
     return match.group(1) if match else DEFAULT_SUPPORTED_VERSION
 
 
+def _read_remote_file_id(descriptor: Path) -> str | None:
+    """Read the Steam Workshop item id from an existing descriptor, if any."""
+    if not descriptor.exists():
+        return None
+    try:
+        content = descriptor.read_text(encoding="utf-8-sig", errors="ignore")
+    except OSError:
+        return None
+    match = re.search(r'^\s*remote_file_id\s*=\s*"([^"]+)"', content, re.MULTILINE)
+    return match.group(1) if match else None
+
+
 def write_descriptor(
     output_root: Path = DEFAULT_OUTPUT_ROOT,
     source_root: Path = DEFAULT_SOURCE_ROOT,
@@ -42,6 +54,8 @@ def write_descriptor(
     supported_version = _read_supported_version(source_mod_root)
 
     mod_root.mkdir(parents=True, exist_ok=True)
+    descriptor_path = mod_root / "descriptor.mod"
+    remote_file_id = _read_remote_file_id(descriptor_path)
     thumbnail = mod_root / "thumbnail.png"
     if not thumbnail.exists():
         reference_thumbnail = REFERENCE_MOD_ROOT / "thumbnail.png"
@@ -58,8 +72,9 @@ def write_descriptor(
     ]
     if thumbnail.exists():
         lines.append('picture="thumbnail.png"')
+    if remote_file_id:
+        lines.append(f'remote_file_id="{remote_file_id}"')
 
-    descriptor_path = mod_root / "descriptor.mod"
     descriptor_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return descriptor_path
 
