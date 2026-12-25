@@ -12,20 +12,28 @@
 
 ## 怎么做
 
+核心循环：**基线抽样 → 修复 → 复验**（先量、再修、再量）。
+
 ```powershell
+# 0) 基线：随机抽 200 行评审，记录当前 error_rate / severe_rate
+uv run python cli.py quality-audit --judge-sample 200 --seed 42
+
 # 1) 本地筛查（不调用 API）：生成 high_suspicion_rows.csv 等线索清单到 .scratch/quality_audit/
 uv run python cli.py quality-audit
 
-# 2) 模型评审（只读，不改库）：两阶段（先判分，再只对判出问题的行要改法），8 并发，断点续跑
+# 2) 模型评审高嫌疑清单（只读，不改库）：两阶段（先判分，再只对判出问题的行要改法），8 并发，断点续跑
 #    默认评整个高嫌疑 CSV；中断后重跑同一条命令会续跑
 uv run python cli.py quality-audit --judge-csv .scratch/quality_audit/high_suspicion_rows.csv --concurrency 8
 
 # 3) 写回修正（直接运行，不需要 dry-run；只写回 score <= 2 且通过校验的改法）
 uv run python cli.py quality-fix
 
-# 4) 可选复验：换 seed 再抽 200 行看错误率
+# 4) 复验：换 seed 再抽 200 行，对比错误率是否下降；quality-status 看修复总量
 uv run python cli.py quality-audit --judge-sample 200 --seed 43
+uv run python cli.py quality-status
 ```
+
+这套流程也收录为项目本地 skill：`.opencode/skills/translation-quality-loop/SKILL.md`（供 AI Agent 按步骤执行）。
 
 ### 参数说明
 

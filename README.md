@@ -51,24 +51,30 @@ uv run python cli.py dashboard
 
 ## 质量审计怎么跑
 
+核心思路是 **先量、再修、再量**：先抽样测出当前错误率，再修，最后换一批抽样看错误率有没有下降。
+
 ```powershell
-# 1) 本地筛查（不调用 API）：生成高嫌疑清单到 .scratch/quality_audit/high_suspicion_rows.csv
+# 1) 基线：随机抽 200 行评审，记录 error_rate（score<=3）与 severe_rate（score<=2）
+uv run python cli.py quality-audit --judge-sample 200 --seed 42
+
+# 2) 本地筛查（不调用 API）：生成高嫌疑清单 high_suspicion_rows.csv
 uv run python cli.py quality-audit
 
-# 2) 模型评审（只读，不改库）：评整个高嫌疑 CSV，8 并发，断点续跑
+# 3) 评审高嫌疑清单（只读，不改库；8 并发，断点续跑）
 uv run python cli.py quality-audit --judge-csv .scratch/quality_audit/high_suspicion_rows.csv --concurrency 8
 
-# 3) 写回修正（直接运行即可；只写回 score <= 2 且通过校验的改法）
+# 4) 写回修正（只写回 score <= 2 且通过校验的改法；不需要 dry-run）
 uv run python cli.py quality-fix
 
-# 4) 查看修复进度
-uv run python cli.py quality-status
-
-# 可选：随机抽 200 行复验错误率
+# 5) 复验：换 seed 再抽 200 行，对比错误率是否下降
 uv run python cli.py quality-audit --judge-sample 200 --seed 43
+
+# 6) 查看修复进度
+uv run python cli.py quality-status
 ```
 
-完整的参数、输出文件/日志位置和费用见 [docs/quality-audit.md](docs/quality-audit.md)。
+- 只想接着上次评：加 `--judge-offset N --judge-limit M`（跳过前 N 行，评 M 行）。
+- 完整参数、输出文件/日志位置和费用见 [docs/quality-audit.md](docs/quality-audit.md)；Agent 工作流见 `.opencode/skills/translation-quality-loop/SKILL.md`。
 
 ## 文档
 
