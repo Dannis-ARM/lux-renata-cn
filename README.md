@@ -55,9 +55,8 @@ uv run python cli.py dashboard
 # 1) 本地筛查（不调用 API）：生成高嫌疑清单到 .scratch/quality_audit/high_suspicion_rows.csv
 uv run python cli.py quality-audit
 
-# 2) 模型评审（只读，不改库）：按高嫌疑顺序评，8 并发，断点续跑
-#    例：跳过前 1000 条已评过的，评第 1001-7570 条
-uv run python cli.py quality-audit --judge-csv .scratch/quality_audit/high_suspicion_rows.csv --judge-offset 1000 --judge-limit 6570 --concurrency 8
+# 2) 模型评审（只读，不改库）：评整个高嫌疑 CSV，8 并发，断点续跑
+uv run python cli.py quality-audit --judge-csv .scratch/quality_audit/high_suspicion_rows.csv --concurrency 8
 
 # 3) 写回修正（直接运行即可；只写回 score <= 2 且通过校验的改法）
 uv run python cli.py quality-fix

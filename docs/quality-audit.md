@@ -17,8 +17,8 @@
 uv run python cli.py quality-audit
 
 # 2) 模型评审（只读，不改库）：两阶段（先判分，再只对判出问题的行要改法），8 并发，断点续跑
-#    前 1000 行已评过，这里跳过前 1000 行，评第 1001-7570 行
-uv run python cli.py quality-audit --judge-csv .scratch/quality_audit/high_suspicion_rows.csv --judge-offset 1000 --judge-limit 6570 --concurrency 8
+#    默认评整个高嫌疑 CSV；中断后重跑同一条命令会续跑
+uv run python cli.py quality-audit --judge-csv .scratch/quality_audit/high_suspicion_rows.csv --concurrency 8
 
 # 3) 写回修正（直接运行，不需要 dry-run；只写回 score <= 2 且通过校验的改法）
 uv run python cli.py quality-fix
@@ -30,7 +30,7 @@ uv run python cli.py quality-audit --judge-sample 200 --seed 43
 ### 参数说明
 
 - `--judge-csv PATH`：按 CSV 顺序选行（CSV 由第 1 步离线模式生成，列为 `file_path, key, ...`；评审时内容和译文仍从数据库读取）。
-- `--judge-offset N --judge-limit M`：从名单第 N+1 行开始评 M 行；不加 offset 从头评，不加 limit 一直评到结尾。结果文件名带范围，例如 `judge_high_suspicion_rows_1001-7570_gemini-2.5-flash-lite.jsonl`。
+- `--judge-offset N --judge-limit M`（可选）：只评名单的一部分——从第 N+1 行开始评 M 行；例如之前已评过前 1,000 行、想接着评剩下的 6,570 行时用 `--judge-offset 1000 --judge-limit 6570`。不加时默认评整个 CSV。结果文件名带范围，例如 `judge_high_suspicion_rows_1001-7570_gemini-2.5-flash-lite.jsonl`；**不同范围/模型是不同文件，续跑只针对同一 label**。
 - `--concurrency N`：并发请求数，默认 4；高嫌疑剩余 6,570 行用 8 约 2–3 分钟。
 - **断点续跑**：每完成一块立刻追加 `*.journal.jsonl`；中断后重跑同一条命令会接着评，不会重复花钱。`--no-resume` 强制从头重评。
 - `--judge-sample N`：随机抽 N 行评审（`--seed` 固定抽样，默认 42），用于估算整体错误率。
