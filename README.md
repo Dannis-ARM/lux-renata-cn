@@ -76,6 +76,12 @@ uv run python cli.py quality-status
 - 只想接着上次评：加 `--judge-offset N --judge-limit M`（跳过前 N 行，评 M 行）。
 - 完整参数、输出文件/日志位置和费用见 [docs/quality-audit.md](docs/quality-audit.md)；Agent 工作流见 `.opencode/skills/translation-quality-loop/SKILL.md`（仅人工手动触发，已禁用模型自动调用）。
 
+## 发布到 Steam Workshop
+
+- 本模组是原模组 [Lux Renata 'Twin Suns'（Workshop ID 3637096776）](https://steamcommunity.com/sharedfiles/filedetails/?id=3637096776) 的简体中文汉化，发布后需在 Workshop 页面把原模组加入必需物品（Required Items）。
+- 中文描述文案（Steam BBCode）位于 [`workshop/description.bbcode`](workshop/description.bbcode)，上传时整段粘贴到启动器的描述框；Steam 描述上限约 8000 字节。
+- 首次上传用 CK3 启动器：Mod library → Upload Mod → 选中本地 `lux_renata_cn` → 平台选 Steam Workshop → Upload；上传后条目默认为私密，需到 Steam 个人资料 → Workshop 物品中改为公开并补上必需物品。
+
 ## 文档
 
 - [docs/database-schema.md](docs/database-schema.md)：数据库结构、翻译判定与回写逻辑
