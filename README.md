@@ -49,6 +49,28 @@ uv run python cli.py dashboard
 
 `uv run python cli.py --help` 查看全部命令。
 
+## 质量审计怎么跑
+
+```powershell
+# 1) 本地筛查（不调用 API）：生成高嫌疑清单到 .scratch/quality_audit/high_suspicion_rows.csv
+uv run python cli.py quality-audit
+
+# 2) 模型评审（只读，不改库）：按高嫌疑顺序评，8 并发，断点续跑
+#    例：跳过前 1000 条已评过的，评第 1001-7570 条
+uv run python cli.py quality-audit --judge-csv .scratch/quality_audit/high_suspicion_rows.csv --judge-offset 1000 --judge-limit 6570 --concurrency 8
+
+# 3) 写回修正（直接运行即可；只写回 score <= 2 且通过校验的改法）
+uv run python cli.py quality-fix
+
+# 4) 查看修复进度
+uv run python cli.py quality-status
+
+# 可选：随机抽 200 行复验错误率
+uv run python cli.py quality-audit --judge-sample 200 --seed 43
+```
+
+完整的参数、输出文件/日志位置和费用见 [docs/quality-audit.md](docs/quality-audit.md)。
+
 ## 文档
 
 - [docs/database-schema.md](docs/database-schema.md)：数据库结构、翻译判定与回写逻辑
