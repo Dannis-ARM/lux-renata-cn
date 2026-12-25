@@ -1,9 +1,12 @@
 ---
 name: translation-quality-loop
-description: Run the Lux Renata CK3 translation quality loop in this repo (baseline audit -> local high-suspicion screening -> Gemini 1-5 judging -> gated quality-fix write-back -> re-verify error rate). Use when asked to check translation quality, measure error rate, or fix existing translations.
+description: Manual-only workflow for the Lux Renata CK3 translation quality loop (baseline audit -> local high-suspicion screening -> Gemini 1-5 judging -> gated quality-fix write-back -> re-verify error rate). Run only when a human explicitly invokes this skill.
+disable-model-invocation: true
 ---
 
 # Translation Quality Loop
+
+> **MANUAL ONLY — do not run automatically.** This skill spends real money on the Gemini API and writes to the translation database and output YAML. An agent must NOT invoke it on its own initiative; execute it only when a human explicitly asks for it by name or explicit instruction. Do not run any paid step (any `quality-audit --judge-*`, `retranslate-unresolved-shared` without `--dry-run`, or any non-dry-run write command) without that explicit human request.
 
 Core idea: **measure first, fix, measure again.**
 

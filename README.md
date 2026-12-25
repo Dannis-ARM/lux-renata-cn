@@ -74,7 +74,7 @@ uv run python cli.py quality-status
 ```
 
 - 只想接着上次评：加 `--judge-offset N --judge-limit M`（跳过前 N 行，评 M 行）。
-- 完整参数、输出文件/日志位置和费用见 [docs/quality-audit.md](docs/quality-audit.md)；Agent 工作流见 `.opencode/skills/translation-quality-loop/SKILL.md`。
+- 完整参数、输出文件/日志位置和费用见 [docs/quality-audit.md](docs/quality-audit.md)；Agent 工作流见 `.opencode/skills/translation-quality-loop/SKILL.md`（仅人工手动触发，已禁用模型自动调用）。
 
 ## 文档
 
