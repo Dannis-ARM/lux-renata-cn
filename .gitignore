@@ -27,9 +27,17 @@ MANIFEST
 .venv/
 .uv/
 
-# Translation Cache & Logs
+# Translation Cache, Runtime Logs & Batch Artifacts
 *.db
+*.db-shm
+*.db-wal
 *.log
+batch_requests.jsonl
+batch_chunk_map.json
+batch_results_downloaded.jsonl
+batch_*.json
+batch_*.jsonl
+placeholder-registry.json
 
 # Output Build Directory
 output/

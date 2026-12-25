@@ -76,7 +76,7 @@ def main() -> int:
         "icons": dict(all_icons.most_common()),
     }
 
-    output_path = Path("docs/adr/placeholder-registry.json")
+    output_path = Path("placeholder-registry.json")
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(json.dumps(registry, ensure_ascii=False, indent=2), encoding="utf-8")
 
