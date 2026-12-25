@@ -5,6 +5,7 @@
 ## 当前状态
 
 - 已实现基于 **Gemini 官方 Batch API** 的批量翻译流水线脚本：`batch_translate.py`（使用官方 `google-genai` SDK 与 `gemini-3.1-flash-lite`）。
+- **已实现本地 Web 控制面板 (`dashboard_server.py`)**：支持每 10 分钟自动轮询云端 Batch 任务状态、一键触发结果下载、占位符校验与最终 YAML 生成。
 - 支持 SQLite 缓存、断点续传、SHA-256 增量更新与自动垃圾回收。
 - 集成 CK3 语法结构化 Token 校验器（`ck3_validator.py`）。
 - Python 依赖由 `uv` 和 `pyproject.toml` 管理。
@@ -13,20 +14,28 @@
 
 在开始前，请确保已设置 `GEMINI_API_KEY` 环境变量，并通过 `uv sync` 安装了依赖。
 
-### 1. 演练与扫描（不调用 API）
+### 1. 启动本地 Web 控制面板（推荐）
+你可以启动内置的轻量 Web 仪表盘，在浏览器中直观监控任务状态并在完成后一键下载生成汉化文件：
+```powershell
+uv run python dashboard_server.py
+```
+然后在浏览器中打开：**`http://127.0.0.1:8080`**。
+- 页面会**每 10 分钟自动轮询一次**云端 Batch 任务状态。
+- 当状态变为 `SUCCEEDED` 时，页面上的“下载并生成 YAML”按钮会自动点亮，点击即可一键完成全套下载与生成。
+
+### 2. 演练与扫描（不调用 API）
 检查英文源文件解析情况及需要翻译的条目数：
 ```powershell
 uv run python batch_translate.py --dry-run
 ```
 
-### 2. 执行官方 Batch 异步翻译任务
+### 3. 执行官方 Batch 异步翻译任务
 提交批量翻译任务到 Google 后台：
 ```powershell
 uv run python batch_translate.py --model gemini-3.1-flash-lite
 ```
 
-### 3. 检查 Batch 任务运行状态
-由于官方 Batch API 在云端异步后台运行（通常耗时 30 分钟到数小时），你可以随时运行以下脚本查看当前任务进度与状态：
+### 4. 命令行检查 Batch 任务状态
 ```powershell
 uv run python check_batch_status.py
 ```
