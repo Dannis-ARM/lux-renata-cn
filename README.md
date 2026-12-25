@@ -25,6 +25,12 @@ uv run python batch_translate.py --dry-run
 uv run python batch_translate.py --model gemini-3.1-flash-lite
 ```
 
+### 3. 检查 Batch 任务运行状态
+由于官方 Batch API 在云端异步后台运行（通常耗时 30 分钟到数小时），你可以随时运行以下脚本查看当前任务进度与状态：
+```powershell
+uv run python check_batch_status.py
+```
+
 ### 运行时间与费用说明
 - **预估运行时间**：本地脚本提交仅需数秒；任务在 Google 云端异步后台执行，通常耗时 **30 分钟到数小时**不等，不会阻塞你的本地电脑。
 - **预估费用**：由于启用了官方 **Gemini Batch API（50% 折扣）**，全量翻译的总费用直接减半，降至 **约 $0.90 USD**（远低于 $2 预算上限）。
