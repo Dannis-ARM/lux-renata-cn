@@ -792,7 +792,7 @@ def main(argv: list[str] | None = None) -> int:
                         help="Refuse submission if the next API call estimate exceeds this USD cap.")
     parser.add_argument("--source-char-budget", type=int, default=None)
     parser.add_argument("--max-attempts", type=int, default=DEFAULT_MAX_ATTEMPTS)
-    parser.add_argument("--interval", type=int, default=30, help="Poll interval in seconds.")
+    parser.add_argument("--interval", type=int, default=10, help="Poll interval in seconds (default 10).")
     parser.add_argument("--no-watch", action="store_true", help="Submit and exit without polling.")
     parser.add_argument("--dry-run", action="store_true", help="Scan and estimate without calling the API.")
     args = parser.parse_args(argv)

@@ -63,7 +63,7 @@ Options:
   --source-char-budget Override per-chunk source character budget
   --model MODEL        Gemini model (default gemini-2.5-flash-lite)
   --source-root PATH / --output-root PATH / --db-path PATH
-  --interval N         Poll interval in seconds (default 30)
+  --interval N         Poll interval in seconds (default 10)
   --no-watch           Submit and exit; re-run the same command to resume watching
 
 Applied runs write directly to output/ and save a copy under output/runs/run_<id>/ for comparison.
