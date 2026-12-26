@@ -30,26 +30,20 @@ uv run python cli.py translate --revert --run-id 1
 
 ## 小规模试跑（只跑第 1 个 chunk）
 
-不要直接拿正式库试；先用独立测试库和独立输出目录，只提交第 1 个分块：
+先用 `--max-chunks 1` 只提交第 1 个分块：
 
 ```powershell
 # 1) 先估算第 1 个分块的条目数和费用（不调用 API、不创建数据库）
 uv run python cli.py translate --all --max-chunks 1 --dry-run
 
-# 2) 真正提交第 1 个分块到独立测试库/输出目录
-uv run python cli.py translate --all --max-chunks 1 --new `
-  --db-path .scratch/try.db `
-  --runs-root .scratch/try_runs `
-  --output-root .scratch/try_output/localization/simp_chinese
+# 2) 提交第 1 个分块
+uv run python cli.py translate --all --max-chunks 1 --new
 
-# 3) 如果中途中断，去掉 --new 重跑同一条命令即可续跑
-uv run python cli.py translate --all --max-chunks 1 `
-  --db-path .scratch/try.db `
-  --runs-root .scratch/try_runs `
-  --output-root .scratch/try_output/localization/simp_chinese
+# 3) 中断后去掉 --new 重跑同一条命令即可续跑
+uv run python cli.py translate --all --max-chunks 1
 
 # 4) 查看进度
-uv run python cli.py translate --status --db-path .scratch/try.db
+uv run python cli.py translate --status
 ```
 
 说明：
@@ -59,7 +53,7 @@ uv run python cli.py translate --status --db-path .scratch/try.db
 - 全量 146 个分块的 dry-run 估算约 **$1.06**（`gemini-2.5-flash-lite`）。
 - `--max-cost-usd` 只是提交前的估算上限（默认 $2.00），不是实际扣费金额；真实费用由 Google 按实际 token 计费，Batch 可能有折扣。
 - 实际任务结束后 token 与估算费用会记录在数据库 `batch_jobs` 表（`prompt_tokens`、`output_tokens`、`actual_cost_usd`）。
-- 小规模试跑用了独立 `--db-path` / `--output-root`，不会影响正式数据库和正式 `output/`；确认效果后再用默认路径跑全量。
+- 试跑完成后直接运行 `uv run python cli.py translate --all` 跑全量即可。
 
 ## 断点续跑
 
