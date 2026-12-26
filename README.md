@@ -97,6 +97,39 @@ uv run python cli.py quality-fix --score-max 2
 - `translation_overwrite_log`：覆盖旧译文的回滚记录
 - `quality_judgements` / `quality_fix_log`：抽样评分与修复日志
 
+## 打包与上传
+
+apply 完成后，正式 `output/` 已经包含可上传的内容：
+
+```text
+output/
+  descriptor.mod
+  thumbnail.png
+  localization/simp_chinese/...
+  runs/                     # 每次 run 的快照，只用于本地对比，上传时不要带
+```
+
+```powershell
+# 重新生成 descriptor.mod（通常不需要，apply 已生成）
+uv run python cli.py pack
+
+# 发布前检查数据库与输出是否一致
+uv run python cli.py release-check
+
+# 本地 CK3 试玩：注册本地 Mod，然后在启动器 PlaySets 里启用
+uv run python cli.py link
+```
+
+上传 Steam Workshop 时只带：
+
+- `output/descriptor.mod`
+- `output/thumbnail.png`
+- `output/localization/simp_chinese/`
+
+不要上传 `output/runs/`、`translation_cache.db`、`.scratch/`、`batch_runs/`。
+
+如果 `release-check` 提示有 `fallback` 行，说明这些行校验失败、当前还是英文原文；可以再运行 `uv run python cli.py translate` 只补这些失败行，或者确认可以接受后再上传。
+
 ## 常用命令
 
 | 命令 | 作用 |
