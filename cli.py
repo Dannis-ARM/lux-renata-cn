@@ -85,7 +85,7 @@ def _run(module: str, args: list[str]) -> int:
 
 
 def _translate(args: list[str]) -> int:
-    if not args or args[0] in ("-h", "--help"):
+    if args and args[0] in ("-h", "--help"):
         print(TRANSLATE_HELP)
         return 0
     if "--revert" in args:
