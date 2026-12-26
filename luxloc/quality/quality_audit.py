@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import csv
 import difflib
+import hashlib
 import json
 import math
 import os
@@ -38,6 +39,8 @@ from luxloc.core.apply_results import parse_json_payload
 from luxloc.core.ck3_validator import validate_translation
 from luxloc.core import job_store
 from luxloc.core.translation_rules import ReferenceIndex, load_reference_index
+from luxloc.config import VANILLA_ROOT
+from luxloc.quality.quality_judgements import record_judgements
 
 DEFAULT_DB_PATH = Path("translation_cache.db")
 DEFAULT_OUTPUT_DIR = Path(".scratch/quality_audit")
@@ -47,9 +50,7 @@ DEFAULT_MAX_COST_USD = 0.5
 DETECT_OUTPUT_TOKENS_PER_ITEM = 12
 FIX_OUTPUT_TOKENS_PER_ITEM = 45
 EXPECTED_FLAGGED_RATIO = 0.16
-DEFAULT_VANILLA_ROOT = Path(
-    r"E:\Platform\Steam\steamapps\common\Crusader Kings III\game\localization"
-)
+DEFAULT_VANILLA_ROOT = VANILLA_ROOT
 
 TOKEN_RE = re.compile(r"\$[A-Za-z0-9_|+=\-\.]+\$|\[[^\]]+\]|#[A-Za-z0-9_]+|#!|@[A-Za-z0-9_]+!?")
 CJK_RE = re.compile(r"[\u4e00-\u9fff]")
@@ -633,6 +634,29 @@ def estimate_judge_cost(
     }
 
 
+def stale_score_keys(db_path: Path) -> set[tuple[str, str]]:
+    """Return entries whose stored AI score belongs to an older translation version."""
+    uri = f"file:{db_path.resolve().as_posix()}?mode=ro"
+    conn = sqlite3.connect(uri, uri=True)
+    try:
+        has_table = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='quality_judgements'"
+        ).fetchone()
+        if not has_table:
+            return set()
+        return {
+            (str(file_path), str(key))
+            for file_path, key in conn.execute(
+                "SELECT t.file_path, t.key FROM translations t "
+                "JOIN quality_judgements j ON j.file_path = t.file_path AND j.key = t.key "
+                "WHERE t.status = 'success' "
+                "AND (j.source_text <> t.source_text OR j.translated_text <> t.translated_text)"
+            )
+        }
+    finally:
+        conn.close()
+
+
 def select_judge_rows(
     rows: list[dict[str, Any]],
     *,
@@ -641,9 +665,23 @@ def select_judge_rows(
     seed: int,
     limit: int | None = None,
     offset: int = 0,
+    regrade_keys: set[tuple[str, str]] | None = None,
 ) -> tuple[list[dict[str, Any]], str]:
     success = [r for r in rows if r["status"] == "success" and has_natural_language(r["source_text"])]
     offset = max(0, offset or 0)
+    if regrade_keys is not None:
+        selected = [r for r in success if (r["file_path"], r["key"]) in regrade_keys]
+        window = selected[offset: offset + limit] if limit is not None else selected[offset:]
+        digest = hashlib.sha256()
+        for row in window:
+            digest.update(
+                json.dumps(
+                    [row["file_path"], row["key"], row["source_text"], row["translated_text"]],
+                    ensure_ascii=False,
+                ).encode("utf-8")
+            )
+        label = f"regrade_changed_{len(window)}_{digest.hexdigest()[:10]}"
+        return window, label
     if csv_path is not None:
         by_key = {(r["file_path"], r["key"]): r for r in success}
         ordered: list[dict[str, Any]] = []
@@ -807,6 +845,9 @@ def run_judge(
     if not api_key and not args.dry_run:
         print("Error: GEMINI_API_KEY environment variable is not set.", file=sys.stderr)
         return 2
+    regrade_keys = None
+    if getattr(args, "regrade_changed", False):
+        regrade_keys = stale_score_keys(Path(args.db_path))
     selected, label = select_judge_rows(
         rows,
         sample=args.judge_sample,
@@ -814,9 +855,13 @@ def run_judge(
         seed=args.seed,
         limit=getattr(args, "judge_limit", None),
         offset=getattr(args, "judge_offset", 0) or 0,
+        regrade_keys=regrade_keys,
     )
     if not selected:
-        print("No rows selected for judging.")
+        if regrade_keys is not None:
+            print("No changed rows with stale AI scores to regrade.")
+        else:
+            print("No rows selected for judging.")
         return 0
 
     model_slug = args.model.replace("/", "_")
@@ -1131,6 +1176,16 @@ def run_judge(
     }
     _write_json_atomic(final_json, summary)
 
+    try:
+        stored = record_judgements(args.db_path, judged, model=args.model)
+    except (OSError, sqlite3.Error) as exc:
+        print(
+            f"Error: judgements saved to files, but writing AI scores to {args.db_path} failed: {exc}",
+            file=sys.stderr,
+        )
+        return 4
+    print(f"AI scores written to DB: {stored} row(s) changed in {args.db_path}")
+
     print(
         f"Judged: {n}/{len(selected)} (missing={missing}, chunk_errors={chunk_errors}); "
         f"score<=3: {len(low)}/{n} = {summary['low_score_rate'] * 100:.1f}% "
@@ -1171,15 +1226,32 @@ def run_judge(
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Quality audit for existing translations (offline signals + optional Gemini sampling judge).")
+    parser = argparse.ArgumentParser(
+        description=(
+            "Quality audit for existing translations. Without --gemini it is offline and free "
+            "(local signals only). With --gemini it calls the paid Gemini API to score rows. "
+            "AI scores use 1-5 where 5 = accurate/complete (best) and 1 = wrong/untranslated (worst); "
+            "error_rate counts score <= 3, severe_rate counts score <= 2."
+        ),
+    )
     parser.add_argument("--db-path", type=Path, default=DEFAULT_DB_PATH)
     parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT_DIR)
     parser.add_argument("--vanilla-root", type=Path, default=DEFAULT_VANILLA_ROOT)
     parser.add_argument("--no-vanilla", action="store_true")
+    parser.add_argument(
+        "--gemini",
+        action="store_true",
+        help="Call Gemini to score selected rows (costs money). Combine with --judge-sample, --judge-csv, or --regrade-changed.",
+    )
     parser.add_argument("--judge-sample", type=int, default=None, help="Judge a random sample of N rows with Gemini.")
     parser.add_argument("--judge-csv", default=None, help="Judge rows listed in a candidate CSV (file_path,key columns), in CSV order.")
     parser.add_argument("--judge-limit", type=int, default=None, help="Judge at most N selected rows (e.g. top N of high_suspicion_rows.csv).")
     parser.add_argument("--judge-offset", type=int, default=0, help="Skip the first N selected rows (continue after already judged rows).")
+    parser.add_argument(
+        "--regrade-changed",
+        action="store_true",
+        help="Re-score rows whose translation changed since their stored AI score (requires --gemini).",
+    )
     parser.add_argument("--model", default=DEFAULT_MODEL)
     parser.add_argument("--chunk-size", type=int, default=DEFAULT_CHUNK_SIZE)
     parser.add_argument("--max-cost-usd", type=float, default=DEFAULT_MAX_COST_USD)
@@ -1193,13 +1265,20 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
 
+    if args.regrade_changed and not args.gemini:
+        parser.error("--regrade-changed calls the paid Gemini API; add --gemini explicitly.")
+    if args.regrade_changed and (args.judge_sample is not None or args.judge_csv is not None):
+        parser.error("--regrade-changed cannot be combined with --judge-sample or --judge-csv.")
+    if args.gemini and not (args.judge_sample is not None or args.judge_csv is not None or args.regrade_changed):
+        parser.error("--gemini requires --judge-sample N, --judge-csv PATH, or --regrade-changed.")
+
     if not args.db_path.exists():
         print(f"Error: database not found: {args.db_path}", file=sys.stderr)
         return 1
     rows = load_rows(args.db_path)
     reference = None if args.no_vanilla else load_reference_index(args.vanilla_root)
 
-    if args.judge_sample is not None or args.judge_csv is not None:
+    if args.judge_sample is not None or args.judge_csv is not None or args.regrade_changed:
         return run_judge(args, rows, reference)
 
     audit = offline_audit(rows, reference)

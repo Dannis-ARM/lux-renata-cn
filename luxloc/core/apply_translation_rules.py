@@ -20,7 +20,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from luxloc.core.apply_results import apply_results, quote_ck3
+from luxloc.core.apply_results import quote_ck3
 from luxloc.core.translation_rules import (
     ARTICLE_BLANK,
     ARTICLE_KEY_SUFFIX,
@@ -29,12 +29,11 @@ from luxloc.core.translation_rules import (
     forced_translation,
     load_reference_index,
 )
+from luxloc.config import SOURCE_ROOT
 
 DEFAULT_DB_PATH = Path("translation_cache.db")
 DEFAULT_OUTPUT_ROOT = Path("output/localization/simp_chinese")
-DEFAULT_SOURCE_ROOT = Path(
-    r"E:\Platform\Steam\steamapps\workshop\content\1158310\3637096776\localization\english"
-)
+DEFAULT_SOURCE_ROOT = SOURCE_ROOT
 
 
 def compute_rule_updates(
@@ -101,6 +100,8 @@ def apply_rules(
         reference = default_reference()
     conn = sqlite3.connect(db_path)
     try:
+        if not dry_run:
+            conn.execute("BEGIN IMMEDIATE")
         matched, updates = compute_rule_updates(conn, reference)
         by_rule = Counter(
             "article_blank"
@@ -150,21 +151,12 @@ def apply_rules(
     if rebuild_output:
         if source_root is None or not source_root.exists():
             raise RuntimeError(f"Source root not found for --rebuild-output: {source_root}")
-        with tempfile.TemporaryDirectory() as tmp:
-            empty_results = Path(tmp) / "empty_results.jsonl"
-            empty_results.write_text("", encoding="utf-8")
-            rebuild = apply_results(
-                results_path=empty_results,
-                source_root=source_root,
-                db_path=db_path,
-                output_root=output_root,
-                chunk_map_path=Path(tmp) / "no_chunk_map.json",
-                reference=reference,
-            )
+        from luxloc.core.export_yaml import export_yaml
+        rebuild = export_yaml(db_path, source_root, output_root)
         summary["rebuild"] = {
-            "success_count": rebuild.get("success_count", 0),
-            "fallback_count": rebuild.get("fallback_count", 0),
-            "missing_count": rebuild.get("missing_count", 0),
+            "success_count": rebuild.get("total_entries", 0),
+            "fallback_count": 0,
+            "missing_count": 0,
             "total_entries": rebuild.get("total_entries", 0),
         }
     return summary

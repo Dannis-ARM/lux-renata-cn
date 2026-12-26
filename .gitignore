@@ -34,6 +34,8 @@ MANIFEST
 *.log
 batch_requests.jsonl
 batch_chunk_map.json
+batch_chunk_maps/
+batch_runs/
 batch_results_downloaded.jsonl
 batch_*.json
 batch_*.jsonl

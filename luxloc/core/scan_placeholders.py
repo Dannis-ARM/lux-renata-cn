@@ -7,13 +7,13 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 from pathlib import Path
 from collections import Counter
 
+from luxloc.config import MOD_ROOT
 
-SOURCE_ROOT = Path(
-    r"E:\Platform\Steam\steamapps\workshop\content\1158310\3637096776"
-)
+SOURCE_ROOT = MOD_ROOT
 
 # Regex patterns for CK3 tokens
 VAR_PATTERN = re.compile(r'\$[A-Za-z0-9_]+\$')
@@ -32,7 +32,11 @@ ENTRY_PATTERN = re.compile(
 def main() -> int:
     loc_dir = SOURCE_ROOT / "localization"
     if not loc_dir.exists():
-        print(f"Error: Localization directory not found at {loc_dir}", file=sys.stderr)
+        print(
+            f"Error: Localization directory not found at {loc_dir}. "
+            "Set LUX_RENATA_MOD_ROOT to the mod directory.",
+            file=sys.stderr,
+        )
         return 1
 
     print(f"Scanning localization files in {loc_dir}...")

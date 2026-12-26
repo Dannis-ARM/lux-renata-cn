@@ -6,14 +6,11 @@ import argparse
 import re
 import shutil
 from pathlib import Path
+from luxloc.config import MOD_ROOT, SOURCE_ROOT
 
 DEFAULT_OUTPUT_ROOT = Path("output/localization/simp_chinese")
-DEFAULT_SOURCE_ROOT = Path(
-    r"E:\Platform\Steam\steamapps\workshop\content\1158310\3637096776\localization\english"
-)
-REFERENCE_MOD_ROOT = Path(
-    r"E:\Platform\Steam\steamapps\workshop\content\1158310\3640642306"
-)
+DEFAULT_SOURCE_ROOT = SOURCE_ROOT
+REFERENCE_MOD_ROOT = MOD_ROOT.parent / "3640642306"
 MOD_NAME = "Lux Renata 简体中文汉化"
 DEFAULT_SUPPORTED_VERSION = "1.21.*"
 

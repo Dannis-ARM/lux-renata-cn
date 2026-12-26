@@ -21,7 +21,7 @@
    | `tools/` | `check_models` |
 
 3. **包内绝对导入**：如 `from luxloc.core import job_store`、`from luxloc.quality import quality_audit`；子进程调用统一 `sys.executable -m luxloc.pipeline.batch_translate` 并固定 `cwd` 为仓库根目录。
-4. **测试**：`tests/test_pipeline.py` 导入包模块；`uv run pytest`（35 个离线测试）。
+4. **测试**：`tests/test_pipeline.py` 导入包模块；`uv run pytest`（离线测试，数量随功能增长）。
 5. **文档分层**：
    - `README.md`：只保留新用户 Quick Start、高层原理、常用命令和文档链接；
    - `docs/`：细节文档（`database-schema.md`、`quality-audit.md`）、`docs/adr/`（本目录，001–005）、`docs/TODO.md`（后续工作）；

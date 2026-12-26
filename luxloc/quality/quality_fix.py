@@ -28,7 +28,7 @@ from typing import Any
 
 from luxloc.core.apply_results import compute_hash
 from luxloc.core.apply_translation_rules import output_path_for, patch_yaml_text
-from luxloc.core.ck3_validator import validate_translation
+from luxloc.core.ck3_validator import normalize_newlines, validate_translation
 
 DEFAULT_DB_PATH = Path("translation_cache.db")
 DEFAULT_OUTPUT_ROOT = Path("output/localization/simp_chinese")
@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS quality_fix_log (
     key TEXT NOT NULL,
     source_hash TEXT NOT NULL,
     old_text TEXT,
+    old_status TEXT,
     new_text TEXT,
     score INTEGER,
     issues TEXT,
@@ -107,6 +108,8 @@ def apply_fixes(
     planned: list[dict[str, Any]] = []
     pending_review: list[dict[str, Any]] = []
     try:
+        if not dry_run:
+            conn.execute("BEGIN IMMEDIATE")
         logged: set[tuple[str, str, str]] = set()
         if _table_exists(conn, "quality_fix_log"):
             logged = {
@@ -117,7 +120,7 @@ def apply_fixes(
             file_path = item.get("file_path", "")
             key = item.get("key", "")
             row = conn.execute(
-                "SELECT source_text, translated_text FROM translations WHERE file_path = ? AND key = ?",
+                "SELECT source_text, translated_text, status FROM translations WHERE file_path = ? AND key = ?",
                 (file_path, key),
             ).fetchone()
             if row is None:
@@ -169,6 +172,7 @@ def apply_fixes(
                     "key": key,
                     "source_hash": source_hash,
                     "old_text": current,
+                    "old_status": row["status"],
                     "new_text": corrected,
                     "score": score,
                     "issues": issues,
@@ -178,26 +182,33 @@ def apply_fixes(
         counts["to_apply"] = len(planned)
         counts["pending_review"] = len(pending_review)
         if dry_run or not planned:
+            if not dry_run:
+                conn.commit()
             return {"counts": dict(counts), "planned": planned, "pending_review": pending_review}
 
         conn.execute(LOG_TABLE_SQL)
+        log_columns = {row[1] for row in conn.execute("PRAGMA table_info(quality_fix_log)")}
+        if "old_status" not in log_columns:
+            conn.execute("ALTER TABLE quality_fix_log ADD COLUMN old_status TEXT")
         now = datetime.now(timezone.utc).isoformat()
         for fix in planned:
+            new_text = normalize_newlines(fix["new_text"])
             conn.execute(
                 "UPDATE translations SET translated_text = ?, status = 'success' "
                 "WHERE file_path = ? AND key = ?",
-                (fix["new_text"], fix["file_path"], fix["key"]),
+                (new_text, fix["file_path"], fix["key"]),
             )
             conn.execute(
                 "INSERT OR REPLACE INTO quality_fix_log "
-                "(file_path, key, source_hash, old_text, new_text, score, issues, model, created_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "(file_path, key, source_hash, old_text, old_status, new_text, score, issues, model, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     fix["file_path"],
                     fix["key"],
                     fix["source_hash"],
                     fix["old_text"],
-                    fix["new_text"],
+                    fix["old_status"],
+                    new_text,
                     fix["score"],
                     ",".join(fix["issues"]),
                     model,
@@ -254,8 +265,9 @@ def write_pending_review(path: Path, items: list[dict[str, Any]]) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=(
-            "Apply validated judge corrections (default: score <= 2 only) to translations and output YAML. "
-            "Higher-score suggestions go to pending_review.csv."
+            "Apply validated judge corrections to translations and output YAML, filtered by AI score. "
+            "AI scores use 1-5 where 5 = accurate/complete (best) and 1 = wrong/untranslated (worst). "
+            "Only corrections with score <= --max-score are applied (default 2); higher-score suggestions go to pending_review.csv."
         )
     )
     parser.add_argument("judge_files", nargs="*", type=Path, help="judge_*.jsonl files (default: all in --audit-dir).")
@@ -263,7 +275,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output-root", type=Path, default=DEFAULT_OUTPUT_ROOT)
     parser.add_argument("--audit-dir", type=Path, default=DEFAULT_AUDIT_DIR)
     parser.add_argument("--report-dir", type=Path, default=DEFAULT_REPORT_DIR)
-    parser.add_argument("--max-score", type=int, default=2, help="Auto-apply corrections with score <= this (default 2).")
+    parser.add_argument(
+        "--max-score",
+        "--score-max",
+        dest="max_score",
+        type=int,
+        default=2,
+        help="Auto-apply corrections with score <= this; 5=best, 1=worst (default 2; try 3 to include minor issues).",
+    )
     parser.add_argument("--model", default="", help="Model name recorded in quality_fix_log.")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
@@ -290,7 +309,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     counts = result["counts"]
     print(f"Judge files: {', '.join(p.name for p in paths)} ({len(items)} items)")
-    print(f"Max score to auto-apply: {args.max_score}; mode: {'dry-run' if args.dry_run else 'apply'}")
+    print(
+        f"Max score to auto-apply: {args.max_score} (scores: 5=best, 1=worst); "
+        f"mode: {'dry-run' if args.dry_run else 'apply'}"
+    )
     print("Counts: " + ", ".join(f"{k}={v}" for k, v in sorted(counts.items())))
     for fix in result["planned"][:10]:
         print(f"  fix [{fix['score']}] {fix['key']}: {fix['old_text'][:36]!r} -> {fix['new_text'][:40]!r}")
@@ -302,11 +324,12 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Warning: output file not found: {path}", file=sys.stderr)
         for item in result.get("missing_keys", []):
             print(f"Warning: entry not found in output: {item}", file=sys.stderr)
-        from luxloc.quality import quality_status
-
-        quality_status.print_status(
-            quality_status.collect_status(args.db_path, args.audit_dir, args.report_dir)
-        )
+        changed = counts.get("to_apply", 0)
+        if changed:
+            print(
+                f"Re-score {changed} changed row(s) for regression: "
+                "uv run python cli.py quality-audit --gemini --regrade-changed"
+            )
     return 0
 
 

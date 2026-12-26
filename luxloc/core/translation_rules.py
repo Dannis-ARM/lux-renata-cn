@@ -18,6 +18,7 @@ import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
+from luxloc.config import VANILLA_ROOT
 
 ARTICLE_BLANK = "$articleblank_article$"
 ARTICLE_KEY_SUFFIX = "_article"
@@ -29,9 +30,7 @@ ARTICLE_FRAGMENTS = frozenset({"the", "to", "l'", "a", "an"})
 NAME_PARTICLE_RE = re.compile(r"^(?:dynnpat_|dynnp_)")
 AFFIX_KEY_SUFFIXES = ("_prefix", "_suffix", "_postfix")
 
-DEFAULT_VANILLA_ROOT = Path(
-    r"E:\Platform\Steam\steamapps\common\Crusader Kings III\game\localization"
-)
+DEFAULT_VANILLA_ROOT = VANILLA_ROOT
 VANILLA_ROOT_ENV = "CK3_VANILLA_LOC_ROOT"
 
 ENTRY_PATTERN = re.compile(

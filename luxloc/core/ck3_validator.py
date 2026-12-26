@@ -102,6 +102,11 @@ def _has_translatable_text(text: str) -> bool:
     return stripped not in {"the", "a", "an"}
 
 
+def normalize_newlines(text: str) -> str:
+    """Store line breaks as CK3's literal \\n escape instead of raw newline characters."""
+    return text.replace("\r\n", "\n").replace("\r", "\n").replace("\n", "\\n")
+
+
 def validate_translation(source: str, translation: str) -> tuple[bool, str]:
     """Validate that translation preserves all CK3 control tokens from source.
 
@@ -128,6 +133,9 @@ def validate_translation(source: str, translation: str) -> tuple[bool, str]:
         return False, f"Icons mismatch: source={src.icons}, translation={dst.icons}"
 
     if src.newlines_count != dst.newlines_count:
-        return False, f"Newlines count mismatch: source={src.newlines_count}, translation={dst.newlines_count}"
+        return False, (
+            f"Newlines count mismatch: source={src.newlines_count}, translation={dst.newlines_count} "
+            "(remove extra line breaks; a trailing newline also counts)"
+        )
 
     return True, ""

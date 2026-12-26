@@ -1,18 +1,17 @@
 # TODO / 后续工作
 
-## 1. 人工审核与标注（未实现）
+## 1. 人工审核后续
 
-- 目标：在网页端逐条查看译文与 CK3 校验状态，人工标记“正确 / 错误 / 需重译”，支持备注、批量选择、键盘快捷键、复核重译结果。
-- 数据表草案见 `docs/database-schema.md` §8：`review_annotations(file_path, key, source_hash, verdict, note, retranslate, retranslate_status, previous_translated_text, created_at, updated_at)`，独立于 `translations`，避免被 `apply_results` 的 `INSERT OR REPLACE` 覆盖。
-- 标注粒度：默认只标当前 key；按 `source_hash` 聚合提示“另有 N 条同原文”，可勾选同时标记。
-- 重译队列：读取 `retranslate = 1 AND retranslate_status IN ('queued', 'failed')` 的行，绕过 `success` 跳过和 `retry_count` 上限；按 key 上下文重译，结果写回时该 key 优先于 `source_translations`（需要改 `apply_results` 的候选优先级）。
+- 审核清单、按版本评价、历史恢复、自动回写保护和发布检查见 [ADR 006](adr/006-human-review-worklists.md)。
+- 后续可加审核快捷键，以及按原文聚合同源词条的浏览入口。
 - 待人工过目：`.scratch/quality_fix/pending_review.csv` 的 1,361 条 score 3/4 建议（术语/音译偏好为主）。
+- 「需重译」记录人工结论。自动提交 Gemini 重译任务需要另行设计。
 
 ## 2. 质量评审收尾
 
-- 全量评审剩余约 15 万条普通行（本地未筛出高嫌疑信号）：约 $4、4 并发约 1.6 小时；建议先加 Batch API 模式（五折、异步）再跑，或按 `--judge-offset` 分批。
+- 不做全量 AI 评分：本地 `quality-audit` 输出 `suspicion_score` 清单（不写库、不花钱）；Gemini 仅用于小样本随机评分与改后回归（写回 `quality_judgements`）。大操作（全量重翻）走 Batch API，见 [ADR 010](adr/010-safe-batch-retranslation.md)。
 - 高嫌疑名单 7,547 行中还有约 32 行未评（名单中途重算导致顺序漂移），可重跑离线筛查后补评。
-- `quality-fix` 增加回滚命令（当前可依据 `quality_fix_log` / `.scratch/quality_fix/reverted.jsonl` 手工回滚）。
+- `quality-revert` 已提供按 key 或全量回滚；仅回滚数据库内容仍与修复记录一致的条目，避免覆盖后续编辑。
 - `quality-fix --max-score 3` 的 3 分建议是否采用：需先抽样确认精度。
 
 ## 3. 规则与翻译改进
@@ -25,5 +24,6 @@
 ## 4. 工程化
 
 - 未配置格式化器或静态检查器。
-- 全量评审时可补 Batch 判分模式（提交/轮询/取回）与更细的限流退避。
+- GitHub Actions 已运行离线 pytest；尚未配置格式化器或静态检查器。
+- 评分侧不需要 Batch 判分模式（仅小样本直连）；`translate --all` 与 `translate --revert` 已支持安全全量翻译与回滚。限流退避可继续完善。
 - `docs/database-schema.md` 中部分行号引用可能随代码移动漂移，改代码时同步更新。

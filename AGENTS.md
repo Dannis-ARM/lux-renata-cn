@@ -18,8 +18,9 @@
 - `uv run python cli.py translate --dry-run`
 - `uv run python cli.py quality-audit`（离线；加 `--judge-sample N` / `--judge-csv PATH` 才调用 API）
 - `uv run python cli.py quality-status`
+- `uv run python cli.py release-check`（发布前检查输出完整性）
 - `uv run python cli.py dashboard`
-- `uv run pytest`（离线单元测试，当前 35 个）
+- `uv run pytest`（离线单元测试）
 
 调用在线 API 前先在当前 shell 配置 `GEMINI_API_KEY`；不要将密钥写入仓库或提交记录。`quality-audit` / `quality-fix` 默认使用 `gemini-2.5-flash-lite`（需要 v1beta 端点）。
 
