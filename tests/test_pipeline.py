@@ -201,6 +201,55 @@ def test_submit_then_resume_parses_results_and_applies(tmp_path: Path, monkeypat
         conn.close()
 
 
+def test_direct_mode_runs_without_batch_api(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    source_root = _source(tmp_path)
+    db_path = tmp_path / "cache.db"
+    runs_root = tmp_path / "runs"
+    official_root = tmp_path / "official"
+    conn = db.connect(db_path)
+    try:
+        plan = _plan(source_root, db_path)
+        run_id = batch_translate.create_run(
+            conn, batch_translate.scan_entries(source_root), plan, mode="all",
+            model="gemini-2.5-flash-lite", source_root=source_root, runs_root=runs_root,
+            source_char_budget=40000, canonical_output_root=official_root, no_batches=True,
+        )
+
+        class FakeModels:
+            def generate_content(self, model, contents, config=None):
+                id_map = json.loads(contents)
+                answers = [
+                    {"id": key, "text": "你好 $NAME$" if value.startswith("Hello") else "世界"}
+                    for key, value in id_map.items()
+                ]
+                return SimpleNamespace(
+                    text=json.dumps(answers, ensure_ascii=False),
+                    usage_metadata=SimpleNamespace(prompt_token_count=10, candidates_token_count=5),
+                )
+
+        class DirectClient:
+            def __init__(self):
+                self.models = FakeModels()
+                self.batches = FakeBatches()
+
+        client = DirectClient()
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            rc = batch_translate.drive_run(
+                conn, run_id, client, interval=0, no_watch=False, max_cost_usd=2.0,
+                max_attempts=3, no_batches=True,
+            )
+        assert rc == 0
+        assert client.batches.created == 0
+        run = conn.execute("SELECT * FROM translation_runs WHERE id=?", (run_id,)).fetchone()
+        assert run["status"] == "applied"
+        rows = dict(conn.execute("SELECT key, translated_text FROM translations").fetchall())
+        assert rows == {"KEY_ONE": "你好 $NAME$", "KEY_TWO": "世界", "KEY_REF": "$VALUE$"}
+    finally:
+        conn.close()
+
+
 def test_validator_and_parsing_helpers() -> None:
     assert ck3_validator.validate_translation("Hello $NAME$", "你好 $NAME$")[0]
     assert not ck3_validator.validate_translation("Hello #EMP all#!", "你好 全部")[0]

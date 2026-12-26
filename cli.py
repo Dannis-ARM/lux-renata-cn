@@ -65,6 +65,7 @@ Options:
   --source-root PATH / --output-root PATH / --db-path PATH
   --interval N         Poll interval in seconds (default 30)
   --no-watch           Submit and exit; re-run the same command to resume watching
+  --no-batches         Use synchronous Gemini API calls instead of Batch API (fast for small runs)
 
 Applied runs write directly to output/ and save a copy under output/runs/run_<id>/ for comparison.
 """

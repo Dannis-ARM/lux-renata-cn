@@ -55,6 +55,7 @@ uv run python cli.py translate --status
 - 实际任务结束后 token 与估算费用会记录在数据库 `batch_jobs` 表（`prompt_tokens`、`output_tokens`、`actual_cost_usd`）。
 - `--interval` 默认 30 秒（适合全量大任务）；小规模试跑用 `--interval 10` 更快看到进度。
 - 试跑完成后直接运行 `uv run python cli.py translate --all` 跑全量即可。
+- 只补少量失败行时，用 `uv run python cli.py translate --no-batches` 走同步直连 API，不需要等 Batch；`--no-batches` 会跳过 Batch API，直接调用 Gemini。
 
 ## 断点续跑
 

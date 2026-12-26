@@ -217,6 +217,7 @@ def create_run(
     runs_root: Path,
     source_char_budget: int,
     canonical_output_root: Path = DEFAULT_CANONICAL_OUTPUT,
+    no_batches: bool = False,
 ) -> int:
     now = now_iso()
     snapshot_hash = source_snapshot_hash(entries)
@@ -228,6 +229,7 @@ def create_run(
            VALUES (?, 'preparing', ?, ?, '', ?, ?, ?, ?, ?)""",
         (mode, model, str(source_root), str(canonical_output_root), json.dumps({
             "source_char_budget": source_char_budget,
+            "no_batches": no_batches,
         }), snapshot_hash, now, now),
     )
     run_id = int(cursor.lastrowid)
@@ -401,6 +403,143 @@ def submit_pending_sources(
         f"estimated ${float(estimate['cost_usd']):.4f}"
     )
     return job.name, job.name
+
+
+def process_direct_pending(
+    conn: sqlite3.Connection,
+    client: Any,
+    run: sqlite3.Row,
+    *,
+    max_attempts: int,
+) -> dict[str, int]:
+    """Call Gemini synchronously (no Batch API) for all pending sources in this run."""
+    run_id = int(run["id"])
+    model = run["model"]
+    params = json.loads(run["params_json"])
+    base_budget = int(params.get("source_char_budget") or MAX_SOURCE_CHARS_BUDGET)
+    pending = conn.execute(
+        "SELECT source_text, attempts FROM run_sources WHERE run_id=? AND status='pending' ORDER BY rowid",
+        (run_id,),
+    ).fetchall()
+    exhausted = [(row["source_text"],) for row in pending if int(row["attempts"] or 0) >= max_attempts]
+    if exhausted:
+        conn.executemany(
+            "UPDATE run_sources SET status='invalid', error='max attempts exhausted' "
+            "WHERE run_id=? AND source_text=?",
+            [(run_id, row[0]) for row in exhausted],
+        )
+        conn.commit()
+        pending = conn.execute(
+            "SELECT source_text, attempts FROM run_sources WHERE run_id=? AND status='pending' ORDER BY rowid",
+            (run_id,),
+        ).fetchall()
+    if not pending:
+        return {"chunks": 0, "done": 0, "invalid": 0}
+    retrying = any(int(row["attempts"] or 0) > 0 for row in pending)
+    budget = min(base_budget, RETRY_SOURCE_CHARS_BUDGET) if retrying else base_budget
+    sources = [row["source_text"] for row in pending]
+    chunks = pack_unique_sources(sources, budget)
+    max_chunk_row = conn.execute(
+        "SELECT COALESCE(MAX(chunk_index), -1) AS max_index FROM run_chunks WHERE run_id=?", (run_id,),
+    ).fetchone()
+    next_index = int(max_chunk_row["max_index"]) + 1
+    done = invalid = 0
+    schema = {
+        "type": "array",
+        "items": {
+            "type": "object",
+            "properties": {"id": {"type": "string"}, "text": {"type": "string"}},
+            "required": ["id", "text"],
+        },
+    }
+    for offset, chunk in enumerate(chunks):
+        chunk_index = next_index + offset
+        custom_id = f"direct_{chunk_index}"
+        now = now_iso()
+        conn.execute(
+            """INSERT INTO run_chunks
+               (run_id,chunk_index,custom_id,attempts,status,updated_at)
+               VALUES (?,?,?,1,'submitted',?)""",
+            (run_id, chunk_index, custom_id, now),
+        )
+        for item_id, source in enumerate(chunk):
+            conn.execute(
+                "UPDATE run_sources SET chunk_index=?, item_id=?, attempts=attempts+1, "
+                "status='pending', error=NULL WHERE run_id=? AND source_text=?",
+                (chunk_index, item_id, run_id, source),
+            )
+        conn.execute(
+            "UPDATE translation_runs SET status='watching', updated_at=? WHERE id=?", (now, run_id),
+        )
+        conn.commit()
+        id_map = {str(i): source for i, source in enumerate(chunk)}
+        payload_text = json.dumps(id_map, ensure_ascii=False)
+        try:
+            response = client.models.generate_content(
+                model=model,
+                contents=payload_text,
+                config={
+                    "system_instruction": SYSTEM_INSTRUCTION,
+                    "response_mime_type": "application/json",
+                    "response_schema": schema,
+                    "max_output_tokens": MAX_OUTPUT_TOKENS,
+                    "thinking_config": {"thinking_budget": 0},
+                },
+            )
+        except Exception as exc:
+            conn.execute(
+                "UPDATE run_chunks SET status='failed', error=?, updated_at=? "
+                "WHERE run_id=? AND chunk_index=?",
+                (str(exc)[:1000], now_iso(), run_id, chunk_index),
+            )
+            conn.commit()
+            print(f"[run {run_id:06d}] direct chunk {chunk_index} failed: {exc}", file=sys.stderr)
+            continue
+        usage = getattr(response, "usage_metadata", None)
+        prompt_tokens = int(getattr(usage, "prompt_token_count", 0) or 0) if usage else 0
+        output_tokens = int(getattr(usage, "candidates_token_count", 0) or 0) if usage else 0
+        parsed = parse_json_payload(response.text or "")
+        answers: dict[str, str] = {}
+        if isinstance(parsed, list):
+            answers = {
+                str(rec.get("id", "")): rec.get("text")
+                for rec in parsed if isinstance(rec, dict) and isinstance(rec.get("text"), str)
+            }
+        elif isinstance(parsed, dict):
+            answers = {str(k): v for k, v in parsed.items() if isinstance(v, str)}
+        pending_in_chunk = 0
+        for item_id, source in enumerate(chunk):
+            text = answers.get(str(item_id))
+            if text is None:
+                pending_in_chunk += 1
+                continue
+            valid, reason = validate_translation(source, text)
+            if valid:
+                conn.execute(
+                    "UPDATE run_sources SET status='done', translation=?, error=NULL "
+                    "WHERE run_id=? AND source_text=?",
+                    (text, run_id, source),
+                )
+                done += 1
+            else:
+                conn.execute(
+                    "UPDATE run_sources SET status='invalid', translation=NULL, error=? "
+                    "WHERE run_id=? AND source_text=?",
+                    (reason or "validation failed", run_id, source),
+                )
+                invalid += 1
+        conn.execute(
+            "UPDATE run_chunks SET status=?, prompt_tokens=?, output_tokens=?, updated_at=? "
+            "WHERE run_id=? AND chunk_index=?",
+            ("succeeded" if pending_in_chunk == 0 else "failed", prompt_tokens, output_tokens,
+             now_iso(), run_id, chunk_index),
+        )
+        conn.commit()
+        print(
+            f"[run {run_id:06d}] direct chunk {chunk_index}: {len(chunk) - pending_in_chunk}/{len(chunk)} "
+            f"answered, tokens in={prompt_tokens} out={output_tokens}"
+        )
+    return {"chunks": len(chunks), "done": done, "invalid": invalid}
 
 
 def _download_job_results(client: Any, job: Any, job_id: str) -> Path:
@@ -615,6 +754,7 @@ def drive_run(
     no_watch: bool,
     max_cost_usd: float,
     max_attempts: int,
+    no_batches: bool = False,
     sleep: Any = time.sleep,
 ) -> int:
     while True:
@@ -701,6 +841,9 @@ def drive_run(
             print(f"Official output: {run['canonical_output_root']}")
             print(f"Run snapshot: {run['output_root']}")
             return 0
+        if no_batches:
+            process_direct_pending(conn, client, run, max_attempts=max_attempts)
+            continue
         exhausted = [r for r in pending if int(r["attempts"] or 0) >= max_attempts]
         if exhausted:
             conn.executemany(
@@ -794,6 +937,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--max-attempts", type=int, default=DEFAULT_MAX_ATTEMPTS)
     parser.add_argument("--interval", type=int, default=30, help="Poll interval in seconds (default 30).")
     parser.add_argument("--no-watch", action="store_true", help="Submit and exit without polling.")
+    parser.add_argument(
+        "--no-batches", action="store_true",
+        help="Use synchronous Gemini API calls instead of Batch API (faster for small runs).",
+    )
     parser.add_argument("--dry-run", action="store_true", help="Scan and estimate without calling the API.")
     args = parser.parse_args(argv)
 
@@ -847,6 +994,7 @@ def main(argv: list[str] | None = None) -> int:
             run_id = int(active["id"])
             print(f"Resuming active run {run_id:06d} (status={active['status']}, model={active['model']}).")
             run = active
+            no_batches = bool(json.loads(run["params_json"]).get("no_batches", False))
         else:
             if args.max_chunks is not None and args.max_chunks < 1:
                 print("Error: --max-chunks must be >= 1.", file=sys.stderr)
@@ -870,8 +1018,10 @@ def main(argv: list[str] | None = None) -> int:
                 conn, entries, plan, mode=mode, model=args.model, source_root=args.source_root,
                 runs_root=args.runs_root, source_char_budget=budget,
                 canonical_output_root=args.output_root,
+                no_batches=args.no_batches,
             )
             run = conn.execute("SELECT * FROM translation_runs WHERE id=?", (run_id,)).fetchone()
+            no_batches = bool(json.loads(run["params_json"]).get("no_batches", False))
             print(
                 f"Created run {run_id:06d}: {len(plan['items'])} translatable rows, "
                 f"{len(plan['unique_sources'])} unique sources, {len(plan['chunks'])} chunks, "
@@ -883,6 +1033,7 @@ def main(argv: list[str] | None = None) -> int:
         return drive_run(
             conn, run_id, client, interval=args.interval, no_watch=args.no_watch,
             max_cost_usd=args.max_cost_usd, max_attempts=args.max_attempts,
+            no_batches=no_batches,
         )
     finally:
         conn.close()
