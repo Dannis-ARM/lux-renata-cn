@@ -36,11 +36,11 @@ uv run python cli.py translate --revert --run-id 1
 # 1) 先估算第 1 个分块的条目数和费用（不调用 API、不创建数据库）
 uv run python cli.py translate --all --max-chunks 1 --dry-run
 
-# 2) 提交第 1 个分块
-uv run python cli.py translate --all --max-chunks 1 --new
+# 2) 提交第 1 个分块（测试用 --interval 10 更快看到进度）
+uv run python cli.py translate --all --max-chunks 1 --new --interval 10
 
 # 3) 中断后去掉 --new 重跑同一条命令即可续跑
-uv run python cli.py translate --all --max-chunks 1
+uv run python cli.py translate --all --max-chunks 1 --interval 10
 
 # 4) 查看进度
 uv run python cli.py translate --status
@@ -53,6 +53,7 @@ uv run python cli.py translate --status
 - 全量 146 个分块的 dry-run 估算约 **$1.06**（`gemini-2.5-flash-lite`）。
 - `--max-cost-usd` 只是提交前的估算上限（默认 $2.00），不是实际扣费金额；真实费用由 Google 按实际 token 计费，Batch 可能有折扣。
 - 实际任务结束后 token 与估算费用会记录在数据库 `batch_jobs` 表（`prompt_tokens`、`output_tokens`、`actual_cost_usd`）。
+- `--interval` 默认 30 秒（适合全量大任务）；小规模试跑用 `--interval 10` 更快看到进度。
 - 试跑完成后直接运行 `uv run python cli.py translate --all` 跑全量即可。
 
 ## 断点续跑
